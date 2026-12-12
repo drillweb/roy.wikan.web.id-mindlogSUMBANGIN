@@ -2,7 +2,14 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, Search, SlidersHorizontal } fr
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isEnglishLang } from '../lib/i18n';
 import { extractNoteThumbnail } from '../lib/markdown';
-import { buildNoteHref, buildPageHref, isPlainSpaClick, resolveSitePathPrefix } from '../lib/seo';
+import {
+  buildNoteHref,
+  buildPageHref,
+  buildTagHref,
+  isPlainSpaClick,
+  resolveSitePathPrefix,
+  resolveTagHubDescription,
+} from '../lib/seo';
 import type { DevLogConfig, Note } from '../types/note';
 import { HeroSection } from './HeroSection';
 
@@ -79,7 +86,12 @@ export function NoteListView({
     const q = query.trim().toLowerCase();
     const tagQ = q.replace(/^#+/, '');
     const list = notes.filter((n) => {
-      if (selectedTag && !n.tags.includes(selectedTag)) return false;
+      if (
+        selectedTag &&
+        !n.tags.some((t) => t.toLowerCase() === selectedTag.toLowerCase())
+      ) {
+        return false;
+      }
       if (!q) return true;
       if (q.startsWith('#')) {
         return tagQ ? n.tags.some((t) => t.toLowerCase().includes(tagQ)) : true;
@@ -293,13 +305,14 @@ export function NoteListView({
   }, [hasUserScrolled, prefersReducedMotion, paginatedNotes]);
 
   const buildListPageHref = (page: number): string => {
-    const prefix = resolveSitePathPrefix(config.site.baseUrl);
+    const basePath = selectedTag.trim()
+      ? buildTagHref(selectedTag, config.site.baseUrl)
+      : `${resolveSitePathPrefix(config.site.baseUrl)}/`;
     const params = new URLSearchParams();
-    if (selectedTag) params.set('tag', selectedTag);
     if (query.trim()) params.set('q', query.trim());
     if (page > 1) params.set('page', String(page));
     const qs = params.toString();
-    return `${prefix}/${qs ? `?${qs}` : ''}`;
+    return `${basePath}${qs ? `?${qs}` : ''}`;
   };
 
   const goToPage = (page: number) => {
@@ -434,6 +447,48 @@ export function NoteListView({
 
       {/* Notes Feed */}
       <div ref={feedSectionRef} className="scroll-mt-20" />
+      {selectedTag && (
+        <section
+          aria-label={en ? `Topic #${selectedTag}` : `Topik #${selectedTag}`}
+          className="mb-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-900/50 p-5 sm:p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h2 className="text-lg sm:text-xl font-display font-bold text-slate-900 dark:text-white">
+              {en ? `Topic: #${selectedTag}` : `Topik: #${selectedTag}`}
+            </h2>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+              {filteredNotes.length} {en ? (filteredNotes.length === 1 ? 'note' : 'notes') : 'catatan'}
+            </span>
+          </div>
+          {(() => {
+            const hubDesc = resolveTagHubDescription(config.site.tagDescriptions, selectedTag);
+            if (!hubDesc) {
+              return (
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {filteredNotes.length > 0
+                    ? en
+                      ? `Curated collection of published articles tagged #${selectedTag} on ${config.site.title}.`
+                      : `Kumpulan catatan terpublikasi dengan topik #${selectedTag} di ${config.site.title}.`
+                    : en
+                    ? `There are currently no published notes under #${selectedTag}.`
+                    : `Saat ini belum ada catatan terpublikasi pada topik #${selectedTag}.`}
+                </p>
+              );
+            }
+            return (
+              <div className="space-y-2.5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {hubDesc
+                  .split(/\n{2,}|\n/)
+                  .map((p) => p.trim())
+                  .filter(Boolean)
+                  .map((paragraph, pIdx) => (
+                    <p key={pIdx}>{paragraph}</p>
+                  ))}
+              </div>
+            );
+          })()}
+        </section>
+      )}
       {loading && notes.length === 0 ? (
         <div className="space-y-4">
           {[1, 2, 3].map((i) => (

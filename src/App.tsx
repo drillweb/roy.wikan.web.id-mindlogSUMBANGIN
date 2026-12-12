@@ -29,6 +29,7 @@ import {
   buildNotePublicUrl,
   buildPageHref,
   buildPagePublicUrl,
+  buildTagPublicUrl,
   isPlainSpaClick,
   type SeoViewType,
 } from './lib/seo';
@@ -81,7 +82,12 @@ function resolveBasePathPrefix(baseUrl?: string): string {
   }
   if (typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) {
     const firstSeg = window.location.pathname.split('/').filter(Boolean)[0];
-    if (firstSeg && firstSeg !== 'note' && !PATH_VIEW_ROUTES.has(firstSeg as ActiveRoute)) {
+    if (
+      firstSeg &&
+      firstSeg !== 'note' &&
+      firstSeg !== 'tag' &&
+      !PATH_VIEW_ROUTES.has(firstSeg as ActiveRoute)
+    ) {
       return `/${firstSeg}`;
     }
   }
@@ -92,9 +98,9 @@ function readInitialRoute(): { route: ActiveRoute; slug: string | null; tag: str
   if (typeof window === 'undefined') return { route: 'home', slug: null, tag: '' };
 
   const params = new URLSearchParams(window.location.search);
-  const tagParam = params.get('tag') || '';
+  const tagParam = (params.get('tag') || '').replace(/^#+/, '').trim();
 
-  // 1. Clean path URLs: /note/:slug atau /:route
+  // 1. Clean path URLs: /note/:slug, /tag/:tag atau /:route
   let pathname = window.location.pathname.replace(/\/+$/, '') || '/';
   const basePrefix = resolveBasePathPrefix();
   if (basePrefix && pathname.startsWith(basePrefix)) {
@@ -106,12 +112,21 @@ function readInitialRoute(): { route: ActiveRoute; slug: string | null; tag: str
     return { route: 'note', slug: decodeURIComponent(noteMatch[1]), tag: '' };
   }
 
+  const tagMatch = pathname.match(/^\/tag\/([^/?#]+)$/);
+  if (tagMatch?.[1]) {
+    return {
+      route: 'home',
+      slug: null,
+      tag: decodeURIComponent(tagMatch[1]).replace(/^#+/, '').trim(),
+    };
+  }
+
   const singleSeg = pathname.replace(/^\/+/, '');
   if (PATH_VIEW_ROUTES.has(singleSeg as ActiveRoute)) {
     return { route: singleSeg as ActiveRoute, slug: null, tag: '' };
   }
 
-  // 2. Fallback kompatibilitas untuk tautan query-string lama (?note=, ?view=, ?admin=1)
+  // 2. Fallback kompatibilitas untuk tautan query-string lama (?note=, ?view=, ?admin=1, ?tag=)
   const noteSlug = params.get('note');
   if (noteSlug) return { route: 'note', slug: noteSlug, tag: '' };
 
@@ -412,6 +427,22 @@ export default function App() {
     void syncWorkspaceConfigJs(config);
   }, [config]);
 
+  // Normalisasi URL lama /?tag=topik -> /tag/topik secara diam-diam tanpa reload
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const legacyTag = (params.get('tag') || '').replace(/^#+/, '').trim();
+    if (!legacyTag || activeRoute !== 'home') return;
+    const basePrefix = resolveBasePathPrefix(config.site.baseUrl);
+    params.delete('tag');
+    const qs = params.toString();
+    window.history.replaceState(
+      {},
+      '',
+      `${basePrefix}/tag/${encodeURIComponent(legacyTag)}${qs ? `?${qs}` : ''}`
+    );
+  }, [activeRoute, config.site.baseUrl]);
+
   // Sinkronisasi history browser (Tombol Back / Forward)
   useEffect(() => {
     const onPopState = () => {
@@ -537,7 +568,7 @@ export default function App() {
           );
           return {
             title: `${en ? 'Topic' : 'Topik'} #${cleanTag} (${tagMatches.length}) — ${titlePrefix}`,
-            url: `${buildPagePublicUrl(base, 'home')}?tag=${encodeURIComponent(cleanTag)}`,
+            url: buildTagPublicUrl(base, cleanTag),
             hookText: en
               ? `Curated notes tagged #${cleanTag} on ${titlePrefix} (${tagMatches.length} ${
                   tagMatches.length === 1 ? 'note' : 'notes'
@@ -589,18 +620,17 @@ export default function App() {
     let targetPath = `${basePrefix}/`;
     if (route === 'note' && slug) {
       targetPath = `${basePrefix}/note/${encodeURIComponent(slug.trim())}`;
-    } else if (route !== 'home') {
+    } else if (route === 'home') {
+      const nextTag = (tagFilter ?? '').trim().replace(/^#+/, '');
+      setSelectedTag(nextTag);
+      if (nextTag) {
+        targetPath = `${basePrefix}/tag/${encodeURIComponent(nextTag)}`;
+      }
+    } else if (route !== 'note') {
       targetPath = `${basePrefix}/${route}`;
     }
 
     const nextUrl = new URL(targetPath, window.location.origin);
-    if (route === 'home') {
-      const nextTag = tagFilter ?? '';
-      setSelectedTag(nextTag);
-      if (nextTag) {
-        nextUrl.searchParams.set('tag', nextTag);
-      }
-    }
     window.history.pushState({}, '', `${nextUrl.pathname}${nextUrl.search}`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };

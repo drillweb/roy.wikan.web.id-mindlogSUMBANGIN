@@ -12,6 +12,7 @@ import {
   Edit3,
   FileCheck2,
   Globe,
+  Hash,
   Languages,
   LayoutList,
   LayoutTemplate,
@@ -58,11 +59,12 @@ import {
 } from '../lib/palettes';
 import {
   calculateReadingTime,
+  extractRandomPublicSentences,
   inspectBodyHeadingsH1,
   sanitizeBodyHeadingsH1,
   type BodyH1InspectionResult,
 } from '../lib/markdown';
-import { resolveAbsoluteImageUrl } from '../lib/seo';
+import { TAG_INDEX_MIN_NOTES, resolveAbsoluteImageUrl } from '../lib/seo';
 import { buildFrontpageSocialCopy } from '../lib/socialSeoCopy';
 import {
   EXPECTED_WORKER_VERSION,
@@ -236,10 +238,18 @@ export function AdminDashboard({
     | 'banner-rotator'
     | 'backend-security'
     | 'export-config'
+    | 'topic-hubs'
   >('article-layout');
   const [mobileAdvMenuOpen, setMobileAdvMenuOpen] = useState(false);
+  const [selectedHubTag, setSelectedHubTag] = useState<string>('');
+  const [customHubTagInput, setCustomHubTagInput] = useState<string>('');
+  const [copiedHubPromptInfo, setCopiedHubPromptInfo] = useState<{
+    tag: string;
+    articleCount: number;
+    nonce: number;
+  } | null>(null);
   const [activeNewbieSection, setActiveNewbieSection] = useState<
-    'colors' | 'identity' | 'logo' | 'hero' | 'security'
+    'colors' | 'identity' | 'logo' | 'hero' | 'topic-hubs' | 'security'
   >('colors');
   const [settingsExperienceMode, setSettingsExperienceMode] = useState<'newbie' | 'advanced'>(() => {
     if (typeof window === 'undefined') return 'newbie';
@@ -566,7 +576,8 @@ export function AdminDashboard({
     | 'custom-snippets'
     | 'banner-rotator'
     | 'backend-security'
-    | 'export-config';
+    | 'export-config'
+    | 'topic-hubs';
 
   const advancedShortcuts: Array<{
     id: AdvancedSectionId;
@@ -689,6 +700,16 @@ export function AdminDashboard({
       idleClass:
         'border-slate-300 dark:border-slate-700 bg-slate-100/90 dark:bg-slate-800/60 text-slate-900 dark:text-slate-100 hover:bg-slate-200/75 dark:hover:bg-slate-800 font-medium',
       iconClass: 'text-slate-600 dark:text-slate-300',
+    },
+    {
+      id: 'topic-hubs',
+      label: en ? '12. Topic Hubs & Tag SEO' : '12. Hub Topik & SEO Tag',
+      icon: Hash,
+      activeClass:
+        'border-amber-400 dark:border-amber-500 bg-amber-100/95 dark:bg-amber-950/75 text-amber-950 dark:text-amber-50 ring-2 ring-amber-400/40 shadow-sm font-bold',
+      idleClass:
+        'border-amber-200/80 dark:border-amber-800/60 bg-amber-50/75 dark:bg-amber-950/30 text-amber-950/85 dark:text-amber-100/85 hover:bg-amber-100/80 dark:hover:bg-amber-900/45 font-medium',
+      iconClass: 'text-amber-600 dark:text-amber-400',
     },
   ];
 
@@ -1574,6 +1595,343 @@ export function AdminDashboard({
     } finally {
       setSyncingWorkspaceConfig(false);
     }
+  };
+
+  const renderTopicHubSection = () => {
+    const tagCountMap = new Map<string, number>();
+    for (const n of notes) {
+      if (n.status !== 'published') continue;
+      const seen = new Set<string>();
+      for (const raw of n.tags || []) {
+        const key = String(raw || '').trim().replace(/^#+/, '').toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        tagCountMap.set(key, (tagCountMap.get(key) || 0) + 1);
+      }
+    }
+    const savedDescs = cfgDraft.site.tagDescriptions || {};
+    for (const k of Object.keys(savedDescs)) {
+      const key = k.trim().replace(/^#+/, '').toLowerCase();
+      if (key && !tagCountMap.has(key)) {
+        tagCountMap.set(key, 0);
+      }
+    }
+    const hubRows = Array.from(tagCountMap.entries())
+      .map(([tag, count]) => ({
+        tag,
+        count,
+        hasDesc: Boolean(String(savedDescs[tag] || '').trim()),
+      }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+
+    const activeHubTag =
+      selectedHubTag && tagCountMap.has(selectedHubTag)
+        ? selectedHubTag
+        : hubRows[0]?.tag || '';
+    const activeHubCount = activeHubTag ? tagCountMap.get(activeHubTag) || 0 : 0;
+    const activeHubDesc = activeHubTag ? String(savedDescs[activeHubTag] || '') : '';
+
+    const updateTagHubDesc = (tagKey: string, nextVal: string, immediateRemote = false) => {
+      const cleanKey = tagKey.trim().replace(/^#+/, '').toLowerCase();
+      if (!cleanKey) return;
+      const nextMap = { ...(cfgDraft.site.tagDescriptions || {}) };
+      if (!nextVal.trim()) {
+        delete nextMap[cleanKey];
+      } else {
+        nextMap[cleanKey] = nextVal.slice(0, 1200);
+      }
+      handleLiveSiteAppearance(
+        { tagDescriptions: nextMap },
+        immediateRemote ? { immediateRemote: true } : undefined
+      );
+      if (immediateRemote) {
+        setStatusMessage(
+          en
+            ? `Topic Hub intro for #${cleanKey} saved.`
+            : `Pengantar Hub Topik #${cleanKey} berhasil disimpan.`
+        );
+      }
+    };
+
+    const copyTextSafe = async (text: string): Promise<boolean> => {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch {
+        // fallback di bawah
+      }
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+      } catch {
+        return false;
+      }
+    };
+
+    const buildAndCopyTopicPrompt = async (tagKey: string) => {
+      const cleanKey = tagKey.trim().replace(/^#+/, '').toLowerCase();
+      if (!cleanKey) return;
+      setSelectedHubTag(cleanKey);
+
+      const matchingNotes = notes
+        .filter(
+          (n) =>
+            n.status === 'published' &&
+            (n.tags || []).some(
+              (t) => String(t || '').trim().replace(/^#+/, '').toLowerCase() === cleanKey
+            )
+        )
+        .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+
+      if (matchingNotes.length === 0) return;
+
+      const articleSnippets = matchingNotes
+        .map((n, idx) => {
+          const sentences = extractRandomPublicSentences(n, 3);
+          const formatted =
+            sentences.length > 0
+              ? sentences.map((s, sIdx) => `   - Kalimat ${sIdx + 1}: ${s}`).join('\n')
+              : `   - Ringkasan: ${n.summary || n.title}`;
+          return `${idx + 1}. Judul: "${n.title}"\n${formatted}`;
+        })
+        .join('\n\n');
+
+      const siteName = (cfgDraft.site.title || config.site.title || 'Mind Log').trim();
+      const promptText = [
+        'Kamu adalah penulis media massa senior sejak zaman belum ada internet (era redaksi cetak surat kabar dan majalah) yang ahli menulis Tajuk Rencana atau Opini Redaksi.',
+        '',
+        `Berikut adalah cuplikan masing-masing 3 kalimat acak dari ${matchingNotes.length} artikel bertopik #${cleanKey} di situs ${siteName}.`,
+        `Tolong ambil benang merah dari seluruh cuplikan tersebut, lalu tulis ulang (rewrite) menjadi 1–2 paragraf pengantar Hub Topik #${cleanKey} (sekitar 100–160 kata) sebagaimana Tajuk Rencana redaksi media massa atau opini redaksi.`,
+        '',
+        'Pedoman penulisan:',
+        '1. Perhatikan penulisan huruf kapital secara ketat sesuai EYD/PUEBI (huruf kapital hanya pada awal kalimat, nama diri, akronim/istilah resmi; jangan menulis huruf kapital di tengah kalimat atau gaya Title Case yang salah).',
+        '2. Langsung tulis 1–2 paragraf esai/tajuk yang mengalir, jernih, kritis, dan bernas tanpa judul, tanpa daftar poin, tanpa hashtag (#), dan tanpa kalimat pembuka basa-basi.',
+        `3. Pastikan teksnya padat nilai tambah dan relevan untuk SEO sebagai paragraf pengantar halaman indeks topik #${cleanKey}.`,
+        '',
+        `Cuplikan 3 kalimat acak dari masing-masing (${matchingNotes.length}) artikel bertopik #${cleanKey}:`,
+        '',
+        articleSnippets,
+      ].join('\n');
+
+      const copied = await copyTextSafe(promptText);
+      if (copied) {
+        setCopiedHubPromptInfo({
+          tag: cleanKey,
+          articleCount: matchingNotes.length,
+          nonce: Date.now(),
+        });
+        setStatusMessage(
+          en
+            ? `AI prompt for #${cleanKey} (${matchingNotes.length} articles × 3 random sentences) copied to clipboard! Paste it into your AI tool, then paste the result below.`
+            : `Prompt AI untuk #${cleanKey} (${matchingNotes.length} artikel × 3 kalimat acak) sudah disalin ke clipboard! Tinggal Ctrl+V di AI pilihan Anda, lalu tempel hasilnya di kolom pengantar di bawah.`
+        );
+      }
+    };
+
+    return (
+      <section className="rounded-xl border border-amber-200/90 dark:border-amber-800/60 bg-amber-50/75 dark:bg-amber-950/20 p-5 sm:p-6 space-y-4">
+        <div className="pb-3 border-b border-amber-200/70 dark:border-amber-800/40">
+          <div className="flex items-center gap-2">
+            <Hash className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <h3 className="text-base font-display font-bold text-slate-900 dark:text-white">
+              {en
+                ? 'Topic Hubs & Tag Index-Bloat Protection (SEO)'
+                : 'Hub Topik & Deskripsi Pengantar Tag (SEO)'}
+            </h3>
+          </div>
+          <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+            {en
+              ? `Tags with fewer than ${TAG_INDEX_MIN_NOTES} published notes automatically emit "noindex, follow" and /tags is excluded from sitemap.xml. Click any topic pill below to automatically copy an AI prompt (3 random sentences from each article) to your clipboard.`
+              : `Tag dengan kurang dari ${TAG_INDEX_MIN_NOTES} catatan terbit otomatis diset "noindex, follow" dan /tags dihapus dari sitemap.xml. Klik tombol tag di bawah (misal #arsitektur) untuk langsung menyalin prompt AI redaksi berisi 3 kalimat acak dari tiap artikel ke clipboard.`}
+          </p>
+        </div>
+
+        {hubRows.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {en
+              ? 'No published tags yet. Publish notes with tags first, or add a topic key below.'
+              : 'Belum ada tag pada catatan terbit. Publikasikan catatan bertag terlebih dahulu atau tambahkan tag di bawah.'}
+          </p>
+        ) : (
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-2">
+              {hubRows.map((row) => {
+                const isSelected = row.tag === activeHubTag;
+                const isIndexable = row.count >= TAG_INDEX_MIN_NOTES;
+                const isJustCopied =
+                  copiedHubPromptInfo?.tag === row.tag && row.tag === activeHubTag;
+                return (
+                  <button
+                    key={row.tag}
+                    type="button"
+                    title={
+                      row.count > 0
+                        ? en
+                          ? `Select #${row.tag} & copy AI prompt (${row.count} articles × 3 random sentences)`
+                          : `Pilih #${row.tag} & salin prompt AI (${row.count} artikel × 3 kalimat acak) ke clipboard`
+                        : undefined
+                    }
+                    onClick={() => void buildAndCopyTopicPrompt(row.tag)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                      isSelected
+                        ? 'border-[var(--ml-accent)] bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs ring-1 ring-[var(--ml-accent)]'
+                        : 'border-slate-200 dark:border-slate-700 bg-white/75 dark:bg-slate-900/50 text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-900'
+                    }`}
+                  >
+                    <span>#{row.tag}</span>
+                    <span className="tabular-nums text-[11px] opacity-75">({row.count})</span>
+                    <span
+                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                        isIndexable
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                      }`}
+                    >
+                      {isIndexable ? 'index' : 'noindex'}
+                    </span>
+                    {isJustCopied ? (
+                      <Copy className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
+                    ) : (
+                      row.hasDesc && (
+                        <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      )
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {copiedHubPromptInfo && copiedHubPromptInfo.tag === activeHubTag && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-300/80 dark:border-emerald-700/60 bg-emerald-50/90 dark:bg-emerald-950/35 px-3 py-2 text-xs text-emerald-900 dark:text-emerald-200">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  {en
+                    ? `Copied AI prompt for #${copiedHubPromptInfo.tag} (${copiedHubPromptInfo.articleCount} articles × 3 random sentences) to clipboard.`
+                    : `Prompt AI untuk #${copiedHubPromptInfo.tag} (${copiedHubPromptInfo.articleCount} artikel × 3 kalimat acak) berhasil masuk ke clipboard!`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void buildAndCopyTopicPrompt(activeHubTag)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold underline underline-offset-2 hover:opacity-80"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>{en ? 'Re-roll & Copy Again' : 'Acak Ulang & Salin'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={customHubTagInput}
+            onChange={(e) => setCustomHubTagInput(e.target.value)}
+            placeholder={
+              en
+                ? 'Or type tag name (e.g. parenting-digital)...'
+                : 'Atau ketik nama tag (misal: parenting-digital)...'
+            }
+            className="flex-1 min-w-[200px] px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              const clean = customHubTagInput.trim().replace(/^#+/, '').toLowerCase();
+              if (!clean) return;
+              void buildAndCopyTopicPrompt(clean);
+              setCustomHubTagInput('');
+            }}
+            className="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            {en ? 'Edit Topic Intro' : 'Atur Pengantar Topik'}
+          </button>
+        </div>
+
+        {activeHubTag && (
+          <div className="space-y-3 rounded-lg border border-amber-200/80 dark:border-amber-800/50 bg-white/85 dark:bg-slate-900/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="tag-hub-desc-textarea"
+                className="text-xs font-semibold text-slate-800 dark:text-slate-100"
+              >
+                {en
+                  ? `Topic Hub Intro for #${activeHubTag} (${activeHubCount} notes)`
+                  : `Paragraf Pengantar Hub Topik #${activeHubTag} (${activeHubCount} catatan)`}
+              </label>
+              <div className="flex items-center gap-2">
+                {activeHubCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void buildAndCopyTopicPrompt(activeHubTag)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>{en ? 'Copy AI Prompt' : 'Salin Prompt AI (3 Kalimat Acak)'}</span>
+                  </button>
+                )}
+                <span
+                  className={`text-[11px] font-mono px-2 py-0.5 rounded ${
+                    activeHubCount >= TAG_INDEX_MIN_NOTES
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                  }`}
+                >
+                  {activeHubCount >= TAG_INDEX_MIN_NOTES
+                    ? 'robots: index, follow'
+                    : 'robots: noindex, follow (< 3)'}
+                </span>
+              </div>
+            </div>
+            <textarea
+              id="tag-hub-desc-textarea"
+              rows={4}
+              maxLength={1200}
+              value={activeHubDesc}
+              onChange={(e) => updateTagHubDesc(activeHubTag, e.target.value, false)}
+              onBlur={(e) => updateTagHubDesc(activeHubTag, e.target.value, true)}
+              placeholder={
+                en
+                  ? 'Write 1–2 concise summary paragraphs (100–200 words) introducing this topic. This is shown at the top of the tag page (/tag/...) and used as its unique Google meta description.'
+                  : 'Tulis 1–2 paragraf ringkasan khusus (sekitar 100–200 kata) yang merangkum topik ini. Teks ini tampil di atas halaman tag (/tag/...) dan dipakai sebagai meta description unik di Google.'
+              }
+              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+              <span>{activeHubDesc.length}/1200</span>
+              <div className="flex items-center gap-3">
+                {activeHubDesc.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => updateTagHubDesc(activeHubTag, '', true)}
+                    className="text-red-600 dark:text-red-400 hover:underline font-medium"
+                  >
+                    {en ? 'Clear custom intro' : 'Hapus pengantar khusus'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => updateTagHubDesc(activeHubTag, activeHubDesc, true)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg ml-cta-btn transition-opacity"
+                >
+                  {en ? 'Save Topic Intro' : 'Simpan Pengantar Topik'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+    );
   };
 
   return (
@@ -2830,7 +3188,7 @@ export function AdminDashboard({
               {/* Navigasi Shortcut per Bagian (Tab Tunggal Mode Pemula) */}
               {(() => {
                 const newbieTabs: Array<{
-                  id: 'colors' | 'identity' | 'logo' | 'hero' | 'security';
+                  id: 'colors' | 'identity' | 'logo' | 'hero' | 'topic-hubs' | 'security';
                   label: string;
                   icon: typeof Palette;
                   activeClass: string;
@@ -2876,6 +3234,16 @@ export function AdminDashboard({
                     idleClass:
                       'border-amber-200/80 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 text-amber-900/85 dark:text-amber-200/85 hover:bg-amber-100/70 dark:hover:bg-amber-900/45 font-medium',
                     iconClass: 'text-amber-600 dark:text-amber-400',
+                  },
+                  {
+                    id: 'topic-hubs',
+                    label: en ? 'Topic Hubs & Tag SEO' : 'Hub Topik & SEO Tag',
+                    icon: Hash,
+                    activeClass:
+                      'border-teal-400 dark:border-teal-500 bg-teal-100/95 dark:bg-teal-950/75 text-teal-950 dark:text-teal-50 ring-2 ring-teal-400/40 shadow-sm font-bold',
+                    idleClass:
+                      'border-teal-200/80 dark:border-teal-800/60 bg-teal-50/70 dark:bg-teal-950/30 text-teal-900/85 dark:text-teal-200/85 hover:bg-teal-100/70 dark:hover:bg-teal-900/45 font-medium',
+                    iconClass: 'text-teal-600 dark:text-teal-400',
                   },
                   {
                     id: 'security',
@@ -3230,6 +3598,9 @@ export function AdminDashboard({
                       </section>
                     )}
 
+                    {/* BAGIAN: HUB TOPIK & SEO TAG */}
+                    {activeNewbieSection === 'topic-hubs' && renderTopicHubSection()}
+
                     {/* BAGIAN 5: KATA SANDI & SIMPAN — Emerald Surface */}
                     {activeNewbieSection === 'security' && (
                       <section className="rounded-xl border border-emerald-200/90 dark:border-emerald-800/60 bg-emerald-50/80 dark:bg-emerald-950/25 p-5 sm:p-6 space-y-4">
@@ -3358,8 +3729,8 @@ export function AdminDashboard({
                         <Settings className="w-3.5 h-3.5 ml-accent-text shrink-0" />
                         <span className="text-xs font-display font-bold text-slate-800 dark:text-slate-100">
                           {en
-                            ? 'Sub-Menu Navigation (11 Sections):'
-                            : 'Navigasi Sub-Menu Pengaturan (11 Bagian):'}
+                            ? 'Sub-Menu Navigation (12 Sections):'
+                            : 'Navigasi Sub-Menu Pengaturan (12 Bagian):'}
                         </span>
                       </div>
 
@@ -3376,8 +3747,8 @@ export function AdminDashboard({
                                 ? 'Hide List'
                                 : 'Tutup Daftar'
                               : en
-                              ? 'All 11 Menus'
-                              : 'Semua Menu (11)'}
+                              ? 'All 12 Menus'
+                              : 'Semua Menu (12)'}
                           </span>
                         </button>
                         <button
@@ -4958,6 +5329,9 @@ export function AdminDashboard({
                       }}
                     />
                   )}
+
+                  {/* 12. HUB TOPIK & SEO TAG */}
+                  {activeAdvancedSection === 'topic-hubs' && renderTopicHubSection()}
 
                   {/* Navigasi Antar Sub-Menu + Tombol Simpan Cepat (Responsif) */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">

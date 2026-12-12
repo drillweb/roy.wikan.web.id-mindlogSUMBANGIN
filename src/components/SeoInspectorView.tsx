@@ -135,7 +135,7 @@ export function SeoInspectorView({ config, notes, currentJsonLd }: SeoInspectorV
             {en ? 'URLs Indexed in Sitemap' : 'URL Terindeks di Sitemap'}
           </p>
           <p className="mt-1 text-xl font-display font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-            {publishedCount + 9} URL
+            {(sitemapXml.match(/<url>/g) || []).length} URL
           </p>
         </div>
         <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60">
