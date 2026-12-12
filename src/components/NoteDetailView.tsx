@@ -5,6 +5,7 @@ import {
   normalizeManualAdsConfig,
   resolveHeroArticleAd,
 } from '../lib/adsense';
+import { DEFAULT_COMMENTS_CONFIG, normalizeCommentsConfig } from '../lib/config';
 import { isEnglishLang, normalizeSiteLanguage } from '../lib/i18n';
 import {
   extractPublicExcerpt,
@@ -241,7 +242,12 @@ export function NoteDetailView({
     };
   }, [allPublishedNotes, note]);
 
-  const { renderedSegments, tocItems, hasInlineRelatedBox } = useMemo(() => {
+  const {
+    renderedSegments,
+    articleBodyTocItems,
+    usedBodyAnchorIds,
+    hasInlineRelatedBox,
+  } = useMemo(() => {
     const usedIds = new Set<string>();
     const collectedToc: ArticleTocItem[] = [];
 
@@ -283,7 +289,12 @@ export function NoteDetailView({
       inlineRelatedNotes.length > 0 && (totalPublicWords >= 80 || base.length >= 2);
 
     if (!wantMidAd && !wantInlineRelated) {
-      return { renderedSegments: base, tocItems: collectedToc, hasInlineRelatedBox: false };
+      return {
+        renderedSegments: base,
+        articleBodyTocItems: collectedToc,
+        usedBodyAnchorIds: Array.from(usedIds),
+        hasInlineRelatedBox: false,
+      };
     }
 
     let bestIdx = -1;
@@ -323,7 +334,12 @@ export function NoteDetailView({
         }
         const hasInlineNow =
           hasInlineRelatedInChunks || base.some((item) => item.insertAfterType === 'related');
-        return { renderedSegments: base, tocItems: collectedToc, hasInlineRelatedBox: hasInlineNow };
+        return {
+          renderedSegments: base,
+          articleBodyTocItems: collectedToc,
+          usedBodyAnchorIds: Array.from(usedIds),
+          hasInlineRelatedBox: hasInlineNow,
+        };
       }
     }
 
@@ -349,7 +365,12 @@ export function NoteDetailView({
         item.insertAfterType === 'related' ||
         Boolean(item.chunks?.some((c) => c.insertAfter === 'related'))
     );
-    return { renderedSegments: base, tocItems: collectedToc, hasInlineRelatedBox: hasInlineNow };
+    return {
+      renderedSegments: base,
+      articleBodyTocItems: collectedToc,
+      usedBodyAnchorIds: Array.from(usedIds),
+      hasInlineRelatedBox: hasInlineNow,
+    };
   }, [segments, manualAdsReady, manualAdsCfg.midArticle, inlineRelatedNotes.length]);
 
   const relatedNotes = useMemo(() => {
@@ -359,6 +380,78 @@ export function NoteDetailView({
     const shownSlugs = new Set(inlineRelatedNotes.map((n) => n.slug));
     return rankedRelatedPool.filter((n) => !shownSlugs.has(n.slug)).slice(0, 3);
   }, [hasInlineRelatedBox, inlineRelatedNotes, rankedRelatedPool]);
+
+  const commentsCfg = useMemo(
+    () => normalizeCommentsConfig(config.comments || DEFAULT_COMMENTS_CONFIG),
+    [config.comments]
+  );
+  const isD1CommentsReady =
+    config.storageMode === 'd1' && Boolean(config.d1.workerUrl.trim());
+  const showCommentsTocEntry =
+    note.status === 'published' &&
+    commentsCfg.enabled &&
+    (isD1CommentsReady || isAuthenticated);
+
+  const { tocItems, relatedNotesAnchorId, commentsAnchorId } = useMemo(() => {
+    const taken = new Set(usedBodyAnchorIds);
+    const pickUniqueId = (preferred: string, fallbackPrefix: string): string => {
+      if (!taken.has(preferred)) {
+        taken.add(preferred);
+        return preferred;
+      }
+      let n = 2;
+      while (taken.has(`${fallbackPrefix}-${n}`)) n += 1;
+      const next = `${fallbackPrefix}-${n}`;
+      taken.add(next);
+      return next;
+    };
+
+    const relId = pickUniqueId('catatan-terkait', 'catatan-terkait');
+    const comId = pickUniqueId('comments', 'comments');
+
+    if (articleBodyTocItems.length === 0) {
+      return {
+        tocItems: articleBodyTocItems,
+        relatedNotesAnchorId: relId,
+        commentsAnchorId: comId,
+      };
+    }
+
+    const appended: ArticleTocItem[] = [...articleBodyTocItems];
+
+    if (relatedNotes.length > 0) {
+      appended.push({
+        id: relId,
+        text: en ? `Related Notes: ${note.title}` : `Catatan Terkait ${note.title}`,
+        tag: 'h2',
+        level: 0,
+        isQuote: false,
+      });
+    }
+
+    if (showCommentsTocEntry) {
+      appended.push({
+        id: comId,
+        text: en ? 'Reader Comments' : 'Komentar Pembaca',
+        tag: 'h2',
+        level: 0,
+        isQuote: false,
+      });
+    }
+
+    return {
+      tocItems: appended,
+      relatedNotesAnchorId: relId,
+      commentsAnchorId: comId,
+    };
+  }, [
+    articleBodyTocItems,
+    usedBodyAnchorIds,
+    relatedNotes.length,
+    showCommentsTocEntry,
+    en,
+    note.title,
+  ]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || tocItems.length === 0) return;
@@ -856,7 +949,10 @@ export function NoteDetailView({
 
       {/* Related Notes by Title & Topic */}
       {relatedNotes.length > 0 && (
-        <section className="mt-10 pt-8 border-t border-slate-200 dark:border-slate-800">
+        <section
+          id={relatedNotesAnchorId}
+          className="mt-10 pt-8 border-t border-slate-200 dark:border-slate-800 scroll-mt-24"
+        >
           <h2 className="text-base sm:text-lg font-display font-bold text-slate-900 dark:text-slate-100 mb-4 leading-snug">
             {en ? `Related Notes: ${note.title}` : `Catatan Terkait ${note.title}`}
           </h2>
@@ -916,6 +1012,7 @@ export function NoteDetailView({
         note={note}
         isDark={isDark}
         isAuthenticated={isAuthenticated}
+        sectionId={commentsAnchorId}
       />
 
       {lightboxState && (
