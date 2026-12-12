@@ -1,7 +1,7 @@
 import { ArrowUp, ArrowUpRight, ChevronDown, ChevronUp, Hash, Lock, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isEnglishLang } from '../lib/i18n';
-import { buildNoteHref, isPlainSpaClick, resolveSitePathPrefix } from '../lib/seo';
+import { buildNoteHref, buildTagHref, isPlainSpaClick, resolveSitePathPrefix } from '../lib/seo';
 import type { Note, SiteLanguage } from '../types/note';
 
 interface TagArchiveViewProps {
@@ -371,7 +371,7 @@ export function TagArchiveView({
               const visibleItems = isExpanded ? items : items.slice(0, NOTES_PER_CARD);
               const hiddenCount = Math.max(0, items.length - NOTES_PER_CARD);
               const isHighlighted = highlightedTag === tag;
-              const tagFeedHref = `${pathPrefix}/?tag=${encodeURIComponent(tag)}`;
+              const tagFeedHref = buildTagHref(tag, baseUrl);
 
               return (
                 <section

@@ -25,8 +25,8 @@ import {
   buildNoteHref,
   buildNotePublicUrl,
   buildPageHref,
+  buildTagHref,
   isPlainSpaClick,
-  resolveSitePathPrefix,
 } from '../lib/seo';
 import { buildArticleSocialCopy } from '../lib/socialSeoCopy';
 import type { DevLogConfig, Note, SiteLanguage } from '../types/note';
@@ -642,7 +642,7 @@ export function NoteDetailView({
             <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.825rem] text-slate-500 dark:text-slate-400">
               <span>{en ? 'Topics:' : 'Topik:'}</span>
               {note.tags.map((tag, idx) => {
-                const tagHref = `${resolveSitePathPrefix(config.site.baseUrl)}/?tag=${encodeURIComponent(tag)}`;
+                const tagHref = buildTagHref(tag, config.site.baseUrl);
                 return (
                   <span key={tag} className="inline-flex items-center gap-3">
                     <a

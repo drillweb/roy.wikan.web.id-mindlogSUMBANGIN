@@ -1066,6 +1066,63 @@ export function calculateReadingTime(contentMd: string): number {
   return Math.max(1, Math.ceil(words / 200));
 }
 
+/**
+ * Mengambil N kalimat acak HANYA dari konten publik sebuah catatan (blok :::locked::: dan blok kode dibuang).
+ */
+export function extractRandomPublicSentences(
+  note: Pick<Note, 'contentMd' | 'summary' | 'title'>,
+  maxSentences = 3
+): string[] {
+  const publicParts = splitContentSegments(note.contentMd || '')
+    .filter((seg) => seg.type === 'markdown')
+    .map((seg) => seg.content)
+    .join('\n\n');
+
+  const cleaned = publicParts
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/^#{1,6}\s+.*$/gm, ' ')
+    .replace(/^\s*(?:[-*+]\s+|\d+\.\s+|>\s*)/gm, '')
+    .replace(/[*_~]/g, '')
+    .replace(/\r\n/g, '\n');
+
+  const rawChunks = cleaned
+    .split(/\n{2,}/)
+    .flatMap((block) =>
+      block
+        .replace(/\n+/g, ' ')
+        .split(/(?<=[.!?])\s+/)
+    )
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter((s) => s.length >= 25 && !/^https?:\/\/\S+$/i.test(s));
+
+  const fallbackChunks =
+    rawChunks.length > 0
+      ? rawChunks
+      : (note.summary || note.title || '')
+          .split(/(?<=[.!?])\s+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+  if (fallbackChunks.length <= maxSentences) {
+    return fallbackChunks;
+  }
+
+  const indices = fallbackChunks.map((_, idx) => idx);
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
+
+  return indices
+    .slice(0, maxSentences)
+    .sort((a, b) => a - b)
+    .map((idx) => fallbackChunks[idx]);
+}
+
 const TAG_STOPWORDS = new Set([
   // Indonesian stopwords
   'yang', 'dan', 'di', 'ke', 'dari', 'untuk', 'dengan', 'ini', 'itu', 'pada', 'adalah', 'ialah',

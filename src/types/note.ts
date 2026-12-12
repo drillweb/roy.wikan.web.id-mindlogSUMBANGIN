@@ -347,6 +347,7 @@ export interface DevLogConfig {
     frontpageOgTitle?: string;
     frontpageSeoDescription?: string;
     frontpageSocialHook?: string;
+    tagDescriptions?: Record<string, string>;
     bannerRotator: BannerRotatorConfig;
     customSnippets?: CustomSnippetsConfig;
   };

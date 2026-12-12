@@ -1356,6 +1356,13 @@ export function NoteEditor({
                   className="flex-1 min-w-[120px] bg-transparent text-sm text-slate-900 dark:text-slate-100 focus:outline-none px-1"
                 />
               </div>
+              {tags.length > 3 && (
+                <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+                  {en
+                    ? 'Tip: Stick to 2–3 core tags per article to avoid duplicate archive pages in Google Search.'
+                    : 'Saran SEO: Gunakan maksimal 2–3 tag utama per artikel agar tidak memicu duplikasi halaman arsip & index bloat di Google.'}
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3">

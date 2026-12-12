@@ -635,7 +635,13 @@ async function resolveFallbackMeta(url, devlogCfg, workerUrl) {
   const shortLang = isEn ? 'en' : 'id';
   const locale = isEn ? 'en_US' : 'id_ID';
   const cleanPath = url.pathname.replace(/\/+$/, '') || '/';
-  const tagFilter = String(url.searchParams.get('tag') || '').trim();
+  const tagPathMatch = cleanPath.match(/^\/tag\/([^/?#]+)$/);
+  const tagFilter = (
+    tagPathMatch?.[1] ? decodeURIComponent(tagPathMatch[1]) : String(url.searchParams.get('tag') || '')
+  )
+    .replace(/^#+/, '')
+    .trim();
+  const queryFilter = String(url.searchParams.get('q') || '').trim();
 
   const hasGenFrontpageImg = Boolean(String(site.frontpageOgImage || '').trim());
   const frontpageImg =
@@ -771,11 +777,27 @@ async function resolveFallbackMeta(url, devlogCfg, workerUrl) {
     },
   };
 
-  if (cleanPath === '/' && tagFilter) {
+  if ((cleanPath === '/' || Boolean(tagPathMatch)) && tagFilter) {
+    const tagKey = tagFilter.toLowerCase();
+    const tagDescMap =
+      site && site.tagDescriptions && typeof site.tagDescriptions === 'object'
+        ? site.tagDescriptions
+        : {};
+    let customTagDesc = String(tagDescMap[tagKey] || '').trim();
+    if (!customTagDesc) {
+      for (const [k, v] of Object.entries(tagDescMap)) {
+        if (String(k || '').trim().replace(/^#+/, '').toLowerCase() === tagKey && String(v || '').trim()) {
+          customTagDesc = String(v).trim();
+          break;
+        }
+      }
+    }
     const tagTitle = isEn
       ? `Topic #${tagFilter} — ${siteName}`
       : `Topik #${tagFilter} — ${siteName}`;
-    const tagDesc = isEn
+    const tagDesc = customTagDesc
+      ? clampSentence(customTagDesc, 160)
+      : isEn
       ? `Curated notes and guides tagged #${tagFilter} on ${siteName}.`
       : `Kumpulan catatan dan panduan bertopik #${tagFilter} di ${siteName}.`;
     return {
@@ -783,15 +805,15 @@ async function resolveFallbackMeta(url, devlogCfg, workerUrl) {
       title: tagTitle,
       ogTitle: tagTitle,
       description: tagDesc,
-      ogDescription: tagDesc,
+      ogDescription: customTagDesc ? clampSentence(customTagDesc, 220) : tagDesc,
       ogImage: frontpageImg,
       imageType: frontpageMime,
       ogImageWidth: frontpageDim,
       ogImageHeight: frontpageDim,
       imageAlt: `${siteName} #${tagFilter}`,
       ogType: 'website',
-      canonicalUrl: `${baseUrl}/?tag=${encodeURIComponent(tagFilter)}`,
-      robots: 'index, follow',
+      canonicalUrl: `${baseUrl}/tag/${encodeURIComponent(tagFilter)}`,
+      robots: 'noindex, follow',
       siteName,
       author: siteAuthor,
       locale,
@@ -807,6 +829,12 @@ async function resolveFallbackMeta(url, devlogCfg, workerUrl) {
     site.frontpageSeoDescription ||
     rawDesc ||
     `${siteName} — Structured Notes & Editorial Journal`;
+  const fallbackRobots =
+    cleanPath === '/admin' || cleanPath === '/guide' || cleanPath === '/seo'
+      ? 'noindex, nofollow'
+      : cleanPath === '/tags' || (cleanPath === '/' && Boolean(queryFilter))
+      ? 'noindex, follow'
+      : 'index, follow';
 
   return {
     kind: cleanPath === '/tags' ? 'tags' : cleanPath === '/' ? 'home' : 'page',
@@ -821,7 +849,7 @@ async function resolveFallbackMeta(url, devlogCfg, workerUrl) {
     imageAlt: customPage?.title || site.frontpageOgTitle || siteName,
     ogType: 'website',
     canonicalUrl: cleanPath === '/' ? `${baseUrl}/` : `${baseUrl}${cleanPath}`,
-    robots: cleanPath === '/admin' ? 'noindex, nofollow' : 'index, follow',
+    robots: fallbackRobots,
     siteName,
     author: siteAuthor,
     locale,
@@ -972,7 +1000,9 @@ function buildEdgeJsonLd(meta) {
                 '@type': 'ListItem',
                 position: idx + 1,
                 name: `#${item.name} (${item.count})`,
-                url: `${homeUrl}?tag=${encodeURIComponent(item.name)}`,
+                url: origin
+                  ? `${origin}/tag/${encodeURIComponent(item.name)}`
+                  : `/tag/${encodeURIComponent(item.name)}`,
               })),
             },
           }
@@ -1414,6 +1444,17 @@ export async function onRequest(context) {
     return context.next();
   }
 
+  const cleanReqPath = url.pathname.replace(/\/+$/, '') || '/';
+  const tagParam = String(url.searchParams.get('tag') || '')
+    .replace(/^#+/, '')
+    .trim();
+  if (cleanReqPath === '/' && tagParam) {
+    const redirectUrl = new URL(url.toString());
+    redirectUrl.pathname = `/tag/${encodeURIComponent(tagParam)}`;
+    redirectUrl.searchParams.delete('tag');
+    return Response.redirect(redirectUrl.toString(), 301);
+  }
+
   const indexAssetRes = await env.ASSETS.fetch(
     new Request(`${url.origin}/index.html`, { method: 'GET' })
   );
@@ -1431,7 +1472,7 @@ export async function onRequest(context) {
     .trim()
     .replace(/\/+$/, '');
 
-  const tagParam = String(url.searchParams.get('tag') || '').trim();
+  const queryParam = String(url.searchParams.get('q') || '').trim();
   let meta = null;
   if (devlogCfg?.storageMode === 'd1' && workerUrl) {
     try {
@@ -1439,7 +1480,7 @@ export async function onRequest(context) {
         url.pathname
       )}&origin=${encodeURIComponent(url.origin)}${
         tagParam ? `&tag=${encodeURIComponent(tagParam)}` : ''
-      }`;
+      }${queryParam ? `&q=${encodeURIComponent(queryParam)}` : ''}`;
       const seoRes = await fetch(seoUrl, {
         headers: { Accept: 'application/json' },
         signal: AbortSignal.timeout(2500),

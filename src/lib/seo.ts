@@ -4,6 +4,24 @@ import { getOgLocale, getShortLangCode, isEnglishLang, normalizeSiteLanguage } f
 import { extractNoteThumbnail, extractPublicTocItemsFromNote } from './markdown';
 import { buildArticleSocialCopy, buildFrontpageSocialCopy } from './socialSeoCopy';
 
+export const TAG_INDEX_MIN_NOTES = 3;
+
+export function resolveTagHubDescription(
+  tagDescriptions: Record<string, string> | undefined,
+  tag: string
+): string {
+  if (!tagDescriptions || !tag) return '';
+  const cleanTarget = tag.trim().replace(/^#+/, '').toLowerCase();
+  if (!cleanTarget) return '';
+  if (tagDescriptions[cleanTarget]) return String(tagDescriptions[cleanTarget]).trim();
+  for (const [k, v] of Object.entries(tagDescriptions)) {
+    if (k.trim().replace(/^#+/, '').toLowerCase() === cleanTarget && String(v || '').trim()) {
+      return String(v).trim();
+    }
+  }
+  return '';
+}
+
 function setMetaTag(selector: string, attrName: 'name' | 'property', attrValue: string, content: string) {
   let el = document.querySelector<HTMLMetaElement>(selector);
   if (!el) {
@@ -104,6 +122,7 @@ const KNOWN_TOP_ROUTES = new Set<string>([
   'guide',
   'seo',
   'tags',
+  'tag',
   'about',
   'privacy',
   'terms',
@@ -149,6 +168,18 @@ export function buildNoteHref(slug: string, baseUrl?: string): string {
   const prefix = resolveSitePathPrefix(baseUrl);
   const cleanSlug = encodeURIComponent(slug.trim().replace(/^\/+/, ''));
   return `${prefix}/note/${cleanSlug}`;
+}
+
+export function buildTagPublicUrl(baseUrl: string, tag: string): string {
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const cleanTag = encodeURIComponent(tag.trim().replace(/^#+/, '').replace(/^\/+/, ''));
+  return cleanTag ? `${cleanBase}/tag/${cleanTag}` : `${cleanBase}/`;
+}
+
+export function buildTagHref(tag: string, baseUrl?: string): string {
+  const prefix = resolveSitePathPrefix(baseUrl);
+  const cleanTag = encodeURIComponent(tag.trim().replace(/^#+/, '').replace(/^\/+/, ''));
+  return cleanTag ? `${prefix}/tag/${cleanTag}` : `${prefix}/`;
 }
 
 export function buildPageHref(view: Exclude<SeoViewType, 'note'>, baseUrl?: string): string {
@@ -234,8 +265,14 @@ export function applyAutoSeo(
   let ogDescription =
     (useCachedFrontpageCopy ? config.site.frontpageSocialHook?.trim() : '') ||
     frontpageCopy.socialHook;
+  const activeSearchQuery =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('q')?.trim() || ''
+      : '';
   let canonicalUrl = buildPagePublicUrl(baseUrl, 'home');
-  let robotsContent = 'index, follow';
+  let robotsContent = activeSearchQuery && (options.view === 'home' || !options.view)
+    ? 'noindex, follow'
+    : 'index, follow';
   let ogType = 'website';
   let schemaType: 'Blog' | 'TechArticle' | 'AboutPage' | 'ContactPage' | 'CollectionPage' | 'WebPage' = 'Blog';
   let currentBreadcrumbName = en ? 'Home' : 'Beranda';
@@ -257,6 +294,7 @@ export function applyAutoSeo(
       ? `Step-by-step guide to deploy ${siteTitle} to GitHub Pages, Cloudflare Pages, and Cloudflare D1.`
       : `Panduan lengkap deploy ${siteTitle} ke GitHub Pages, Cloudflare Pages, dan Cloudflare D1.`;
     ogDescription = description;
+    robotsContent = 'noindex, nofollow';
     canonicalUrl = buildPagePublicUrl(baseUrl, 'guide');
     schemaType = 'WebPage';
     currentBreadcrumbName = en ? 'Deploy Guide' : 'Panduan Deploy';
@@ -269,6 +307,7 @@ export function applyAutoSeo(
       ? `Inspect live JSON-LD TechArticle schema, hreflang tags, and sitemap.xml output for ${siteTitle}.`
       : `Inspeksi JSON-LD TechArticle, tag hreflang, dan generator sitemap.xml otomatis untuk Googlebot di ${siteTitle}.`;
     ogDescription = description;
+    robotsContent = 'noindex, nofollow';
     canonicalUrl = buildPagePublicUrl(baseUrl, 'seo');
     schemaType = 'WebPage';
     currentBreadcrumbName = 'Sitemap & JSON-LD';
@@ -298,6 +337,7 @@ export function applyAutoSeo(
         ? `Browse all ${siteTitle} technical notes and developer guides organized cleanly by topic and tags for structured discovery.`
         : `Jelajahi seluruh catatan teknis dan panduan developer di ${siteTitle} yang dikelompokkan rapi berdasarkan topik dan tag.`;
     ogDescription = description;
+    robotsContent = 'noindex, follow';
     canonicalUrl = buildPagePublicUrl(baseUrl, 'tags');
     schemaType = 'CollectionPage';
     currentBreadcrumbName = en ? 'Tag Archive' : 'Arsip Tag';
@@ -306,25 +346,30 @@ export function applyAutoSeo(
       .filter((n) => (n.tags || []).some((t) => t.toLowerCase() === activeTagFilter.toLowerCase()))
       .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
     const firstTitle = tagMatches[0]?.title?.trim();
+    const customTagDesc = resolveTagHubDescription(config.site.tagDescriptions, activeTagFilter);
+    const isIndexableTag = tagMatches.length >= TAG_INDEX_MIN_NOTES;
     pageTitle = en
       ? `Topic #${activeTagFilter} (${tagMatches.length}) | ${siteTitle}`
       : `Topik #${activeTagFilter} (${tagMatches.length}) | ${siteTitle}`;
     ogTitle = pageTitle;
-    description = clampSeoDescription(
-      en
-        ? `Explore ${tagMatches.length} curated ${tagMatches.length === 1 ? 'note' : 'notes'} tagged #${activeTagFilter} on ${siteTitle}${
-            firstTitle
-              ? `, starting with "${firstTitle}". Organized insights and practical guides.`
-              : '. Organized developer insights and structured guides.'
-          }`
-        : `Jelajahi ${tagMatches.length} catatan bertopik #${activeTagFilter} di ${siteTitle}${
-            firstTitle
-              ? `, termasuk "${firstTitle}". Kumpulan panduan teknis dan catatan terstruktur.`
-              : '. Kumpulan panduan teknis dan catatan terstruktur.'
-          }`
-    );
-    ogDescription = description;
-    canonicalUrl = `${buildPagePublicUrl(baseUrl, 'home')}?tag=${encodeURIComponent(activeTagFilter)}`;
+    description = customTagDesc
+      ? clampSeoDescription(customTagDesc)
+      : clampSeoDescription(
+          en
+            ? `Explore ${tagMatches.length} curated ${tagMatches.length === 1 ? 'note' : 'notes'} tagged #${activeTagFilter} on ${siteTitle}${
+                firstTitle
+                  ? `, starting with "${firstTitle}". Organized insights and practical guides.`
+                  : '. Organized developer insights and structured guides.'
+              }`
+            : `Jelajahi ${tagMatches.length} catatan bertopik #${activeTagFilter} di ${siteTitle}${
+                firstTitle
+                  ? `, termasuk "${firstTitle}". Kumpulan panduan teknis dan catatan terstruktur.`
+                  : '. Kumpulan panduan teknis dan catatan terstruktur.'
+              }`
+        );
+    ogDescription = customTagDesc ? customTagDesc.slice(0, 220) : description;
+    robotsContent = isIndexableTag ? 'index, follow' : 'noindex, follow';
+    canonicalUrl = buildTagPublicUrl(baseUrl, activeTagFilter);
     schemaType = 'CollectionPage';
     currentBreadcrumbName = `#${activeTagFilter}`;
   } else if (options.view === 'about') {
@@ -517,14 +562,11 @@ export function applyAutoSeo(
   };
 
   const frontpageNavPages: Array<{ view: Exclude<SeoViewType, 'note' | 'home' | 'admin'>; name: string }> = [
-    { view: 'tags', name: en ? 'Tag Archive' : 'Arsip Tag' },
     { view: 'about', name: en ? 'About Us' : 'Tentang Kami' },
     { view: 'privacy', name: en ? 'Privacy Policy' : 'Kebijakan Privasi' },
     { view: 'terms', name: en ? 'Terms & Conditions' : 'Syarat & Ketentuan' },
     { view: 'disclaimer', name: 'Disclaimer' },
     { view: 'contact', name: en ? 'Contact' : 'Kontak' },
-    { view: 'guide', name: en ? 'Deploy Guide' : 'Panduan Deploy' },
-    { view: 'seo', name: 'Sitemap & JSON-LD' },
   ];
 
   let jsonLd: Record<string, unknown>;
@@ -772,8 +814,9 @@ export function applyAutoSeo(
 
     const extraGraphNodes: Record<string, unknown>[] = [];
     if (options.view === 'tags') {
-      if (tagStats.length > 0) {
-        pageEntity.keywords = tagStats
+      const indexableTags = tagStats.filter((item) => item.count >= TAG_INDEX_MIN_NOTES);
+      if (indexableTags.length > 0) {
+        pageEntity.keywords = indexableTags
           .slice(0, 12)
           .map((item) => item.tag)
           .join(', ');
@@ -781,12 +824,12 @@ export function applyAutoSeo(
           '@type': 'ItemList',
           '@id': `${canonicalUrl}#topics`,
           name: en ? 'Topic & Tag Directory' : 'Direktori Topik & Tag',
-          numberOfItems: tagStats.length,
-          itemListElement: tagStats.slice(0, 50).map((item, idx) => ({
+          numberOfItems: indexableTags.length,
+          itemListElement: indexableTags.slice(0, 50).map((item, idx) => ({
             '@type': 'ListItem',
             position: idx + 1,
             name: `#${item.tag} (${item.count})`,
-            url: `${homeUrl}?tag=${encodeURIComponent(item.tag)}`,
+            url: buildTagPublicUrl(baseUrl, item.tag),
           })),
         };
       }
@@ -851,14 +894,11 @@ export function generateSitemapXml(notes: Note[], baseUrl: string): string {
 
   const staticPages = [
     { loc: `${cleanBase}/`, changefreq: 'daily', priority: '1.0' },
-    { loc: `${cleanBase}/tags`, changefreq: 'weekly', priority: '0.7' },
     { loc: `${cleanBase}/about`, changefreq: 'monthly', priority: '0.6' },
     { loc: `${cleanBase}/privacy`, changefreq: 'monthly', priority: '0.5' },
     { loc: `${cleanBase}/terms`, changefreq: 'monthly', priority: '0.5' },
     { loc: `${cleanBase}/disclaimer`, changefreq: 'monthly', priority: '0.5' },
     { loc: `${cleanBase}/contact`, changefreq: 'monthly', priority: '0.6' },
-    { loc: `${cleanBase}/guide`, changefreq: 'monthly', priority: '0.5' },
-    { loc: `${cleanBase}/seo`, changefreq: 'weekly', priority: '0.5' },
   ];
 
   const urls = [

@@ -12,7 +12,8 @@
  * ============================================================================
  */
 
-const WORKER_SCRIPT_VERSION = '2026-12-12.comments-seo-v6';
+const WORKER_SCRIPT_VERSION = '2026-12-12.tag-seo-v8';
+const TAG_INDEX_MIN_NOTES = 3;
 
 const MAX_IMAGE_BYTES = 550 * 1024; // Batas aman ukuran gambar Base64 di row D1 (~550 KB)
 const MAX_NOTE_PAYLOAD_BYTES = 1024 * 1024; // 1 MB max body JSON
@@ -895,6 +896,18 @@ function sanitizeSiteConfigPayload(raw, existing = {}) {
   }
   if ('frontpageSocialHook' in srcSite) {
     site.frontpageSocialHook = str(srcSite.frontpageSocialHook, 500);
+  }
+  if ('tagDescriptions' in srcSite && srcSite.tagDescriptions && typeof srcSite.tagDescriptions === 'object' && !Array.isArray(srcSite.tagDescriptions)) {
+    const cleanTagDescs = {};
+    for (const [rawKey, rawVal] of Object.entries(srcSite.tagDescriptions)) {
+      const k = str(rawKey, 80).trim().replace(/^#+/, '').toLowerCase().slice(0, 64);
+      if (!k) continue;
+      const v = str(rawVal, 1200).trim();
+      if (!v) continue;
+      cleanTagDescs[k] = v;
+      if (Object.keys(cleanTagDescs).length >= 100) break;
+    }
+    site.tagDescriptions = cleanTagDescs;
   }
   if ('bannerRotator' in srcSite) {
     const cleanRotator = sanitizeBannerRotatorPayload(srcSite.bannerRotator);
@@ -2945,12 +2958,12 @@ export default {
       ).all();
 
       const today = new Date().toISOString().split('T')[0];
-      const staticViews = ['tags', 'about', 'privacy', 'terms', 'disclaimer', 'contact', 'guide', 'seo'];
+      const staticViews = ['about', 'privacy', 'terms', 'disclaimer', 'contact'];
       const entries = [
         `  <url><loc>${base}/</loc><lastmod>${today}</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>`,
         ...staticViews.map(
           (v) =>
-            `  <url><loc>${base}/${v}</loc><lastmod>${today}</lastmod><changefreq>${v === 'tags' || v === 'seo' ? 'weekly' : 'monthly'}</changefreq><priority>${v === 'tags' ? '0.7' : '0.6'}</priority></url>`
+            `  <url><loc>${base}/${v}</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>${v === 'about' || v === 'contact' ? '0.6' : '0.5'}</priority></url>`
         ),
         ...(results || []).map((r) => {
           const lastmod = String(r.updated_at || today).split('T')[0];
@@ -3070,6 +3083,7 @@ export default {
     if (path === '/api/seo-meta' && request.method === 'GET') {
       const reqPath = String(url.searchParams.get('path') || '/').trim() || '/';
       const tagFilter = String(url.searchParams.get('tag') || '').trim();
+      const queryFilter = String(url.searchParams.get('q') || '').trim();
       const originParam = String(url.searchParams.get('origin') || '').trim().replace(/\/+$/, '');
 
       let site = {};
@@ -3118,6 +3132,12 @@ export default {
       const latestUpdatedIso = publishedNotes[0]?.updatedAt || new Date().toISOString();
 
       const cleanPath = reqPath.replace(/\/+$/, '') || '/';
+      const tagPathMatch = cleanPath.match(/^\/tag\/([^/?#]+)$/);
+      const resolvedTagFilter = (
+        tagPathMatch?.[1] ? decodeURIComponent(tagPathMatch[1]) : tagFilter
+      )
+        .replace(/^#+/, '')
+        .trim();
       const isAdmin = cleanPath === '/admin';
       const rawSnippets = site.customSnippets;
       const customSnippetsForPage =
@@ -3272,18 +3292,35 @@ export default {
           ? frontpageCopy.socialHook
           : site.frontpageSocialHook || frontpageCopy.socialHook;
 
-      if (cleanPath === '/' && tagFilter) {
+      if ((cleanPath === '/' || Boolean(tagPathMatch)) && resolvedTagFilter) {
         const tagMatches = publishedNotes.filter((n) =>
-          (n.tags || []).some((t) => String(t).toLowerCase() === tagFilter.toLowerCase())
+          (n.tags || []).some((t) => String(t).toLowerCase() === resolvedTagFilter.toLowerCase())
         );
+        const tagKey = resolvedTagFilter.toLowerCase();
+        const tagDescMap =
+          site && site.tagDescriptions && typeof site.tagDescriptions === 'object'
+            ? site.tagDescriptions
+            : {};
+        let customTagDesc = String(tagDescMap[tagKey] || '').trim();
+        if (!customTagDesc) {
+          for (const [k, v] of Object.entries(tagDescMap)) {
+            if (String(k || '').trim().replace(/^#+/, '').toLowerCase() === tagKey && String(v || '').trim()) {
+              customTagDesc = String(v).trim();
+              break;
+            }
+          }
+        }
+        const isIndexableTag = tagMatches.length >= TAG_INDEX_MIN_NOTES;
         const tagTitle = isEn
-          ? `Topic #${tagFilter} (${tagMatches.length} Notes) — ${siteName}`
-          : `Topik #${tagFilter} (${tagMatches.length} Catatan) — ${siteName}`;
-        const tagHook = isEn
-          ? `Curated notes tagged #${tagFilter} on ${siteName}${
+          ? `Topic #${resolvedTagFilter} (${tagMatches.length} Notes) — ${siteName}`
+          : `Topik #${resolvedTagFilter} (${tagMatches.length} Catatan) — ${siteName}`;
+        const tagHook = customTagDesc
+          ? customTagDesc
+          : isEn
+          ? `Curated notes tagged #${resolvedTagFilter} on ${siteName}${
               tagMatches[0]?.title ? `, starting with "${tagMatches[0].title}".` : '.'
             }`
-          : `Kumpulan catatan bertopik #${tagFilter} di ${siteName}${
+          : `Kumpulan catatan bertopik #${resolvedTagFilter} di ${siteName}${
               tagMatches[0]?.title ? `, termasuk "${tagMatches[0].title}".` : '.'
             }`;
 
@@ -3299,10 +3336,11 @@ export default {
             imageType: frontpageImgMeta.imageType,
             ogImageWidth: frontpageImgMeta.ogImageWidth,
             ogImageHeight: frontpageImgMeta.ogImageHeight,
-            imageAlt: `${siteName} #${tagFilter}`,
+            imageAlt: `${siteName} #${resolvedTagFilter}`,
             ogType: 'website',
-            canonicalUrl: `${baseUrl}/?tag=${encodeURIComponent(tagFilter)}`,
-            robots: 'index, follow',
+            canonicalUrl: `${baseUrl}/tag/${encodeURIComponent(resolvedTagFilter)}`,
+            robots: isIndexableTag ? 'index, follow' : 'noindex, follow',
+            tagArticleCount: tagMatches.length,
             siteName,
             author: siteAuthor,
             updatedTime: tagMatches[0]?.updatedAt || latestUpdatedIso,
@@ -3405,6 +3443,12 @@ export default {
       const customPage = staticPages[cleanPath];
       const canonicalUrl = cleanPath === '/' ? `${baseUrl}/` : `${baseUrl}${cleanPath}`;
       const shouldIncludePreloadNotes = cleanPath === '/' || cleanPath === '/tags';
+      const pageRobots =
+        isAdmin || cleanPath === '/guide' || cleanPath === '/seo'
+          ? 'noindex, nofollow'
+          : cleanPath === '/tags' || (cleanPath === '/' && Boolean(queryFilter))
+          ? 'noindex, follow'
+          : 'index, follow';
 
       return jsonResponse(
         {
@@ -3421,14 +3465,18 @@ export default {
           imageAlt: customPage?.title || resolvedHomeOgTitle || siteName,
           ogType: 'website',
           canonicalUrl,
-          robots: isAdmin ? 'noindex, nofollow' : 'index, follow',
+          robots: pageRobots,
           siteName,
           author: siteAuthor,
           updatedTime: latestUpdatedIso,
           locale,
           shortLang,
-          ...(cleanPath === '/tags' && tagItems.length > 0
-            ? { tagItems: tagItems.slice(0, 40) }
+          ...(cleanPath === '/tags' && tagItems.some((t) => t.count >= TAG_INDEX_MIN_NOTES)
+            ? {
+                tagItems: tagItems
+                  .filter((t) => t.count >= TAG_INDEX_MIN_NOTES)
+                  .slice(0, 40),
+              }
             : {}),
           ...(shouldIncludePreloadNotes
             ? { initialNotes: publishedNotes.slice(0, 40).map(mapNoteToFrontpagePreloadCard) }

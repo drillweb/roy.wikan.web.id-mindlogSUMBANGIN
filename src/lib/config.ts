@@ -169,6 +169,7 @@ const DEFAULT_CONFIG: DevLogConfig = {
     frontpageOgTitle: '',
     frontpageSeoDescription: '',
     frontpageSocialHook: '',
+    tagDescriptions: {},
     bannerRotator: createDefaultBannerRotatorConfig(false),
     customSnippets: createDefaultCustomSnippetsConfig(),
   },
@@ -205,6 +206,25 @@ function inferDefaultEmail(hostname: string): string {
 
 export function isValidArticleTocLayout(value: unknown): value is ArticleTocLayoutMode {
   return value === 'sidebar-right' || value === 'sidebar-left' || value === 'horizontal';
+}
+
+export function normalizeTagDescriptionsMap(raw?: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  const entries = Object.entries(raw as Record<string, unknown>);
+  for (const [rawKey, rawVal] of entries) {
+    const key = String(rawKey || '')
+      .trim()
+      .replace(/^#+/, '')
+      .toLowerCase()
+      .slice(0, 64);
+    if (!key) continue;
+    const rawStr = String(rawVal ?? '').slice(0, 1200);
+    if (!rawStr.trim()) continue;
+    out[key] = rawStr;
+    if (Object.keys(out).length >= 100) break;
+  }
+  return out;
 }
 
 export function isDevPreviewEnvironment(): boolean {
@@ -531,6 +551,11 @@ export function getRuntimeConfig(): DevLogConfig {
           globalCfg.site?.frontpageSocialHook ??
           ''
       ),
+      tagDescriptions: normalizeTagDescriptionsMap(
+        overrideCfg.site?.tagDescriptions ??
+          remoteCacheCfg.site?.tagDescriptions ??
+          globalCfg.site?.tagDescriptions
+      ),
       bannerRotator: normalizeBannerRotatorConfig(
         overrideCfg.site?.bannerRotator ??
           remoteCacheCfg.site?.bannerRotator ??
@@ -777,6 +802,10 @@ export function exportConfigJsContent(cfg: DevLogConfig): string {
         : {}),
       ...(cfg.site.frontpageSocialHook
         ? { frontpageSocialHook: cfg.site.frontpageSocialHook }
+        : {}),
+      ...(cfg.site.tagDescriptions &&
+      Object.keys(normalizeTagDescriptionsMap(cfg.site.tagDescriptions)).length > 0
+        ? { tagDescriptions: normalizeTagDescriptionsMap(cfg.site.tagDescriptions) }
         : {}),
       bannerRotator: cfg.site.bannerRotator,
       ...(cfg.site.customSnippets &&
