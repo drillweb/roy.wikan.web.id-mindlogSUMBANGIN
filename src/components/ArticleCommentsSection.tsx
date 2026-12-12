@@ -45,6 +45,7 @@ interface ArticleCommentsSectionProps {
   note: Note;
   isDark?: boolean;
   isAuthenticated?: boolean;
+  sectionId?: string;
 }
 
 let turnstileScriptPromise: Promise<void> | null = null;
@@ -102,6 +103,7 @@ export function ArticleCommentsSection({
   note,
   isDark,
   isAuthenticated,
+  sectionId = 'comments',
 }: ArticleCommentsSectionProps) {
   const en = isEnglishLang(config.site.language);
   const localCommentsCfg = useMemo(
@@ -439,8 +441,8 @@ export function ArticleCommentsSection({
     if (!isAuthenticated) return null;
     return (
       <section
-        id="comments"
-        className="mt-12 pt-8 border-t border-slate-200 dark:border-slate-800"
+        id={sectionId}
+        className="mt-12 pt-8 border-t border-slate-200 dark:border-slate-800 scroll-mt-24"
       >
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-5 text-xs text-slate-600 dark:text-slate-300 flex items-start gap-3">
           <MessageSquareText className="w-4 h-4 shrink-0 mt-0.5 ml-accent-text" />
@@ -463,9 +465,9 @@ export function ArticleCommentsSection({
 
   return (
     <section
-      id="comments"
+      id={sectionId}
       aria-labelledby="comments-heading"
-      className="mt-12 pt-8 border-t border-slate-200 dark:border-slate-800"
+      className="mt-12 pt-8 border-t border-slate-200 dark:border-slate-800 scroll-mt-24"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
         <div>
