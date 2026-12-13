@@ -1643,13 +1643,10 @@ export function AdminDashboard({
       }
     }
     const savedDescs = cfgDraft.site.tagDescriptions || {};
-    for (const k of Object.keys(savedDescs)) {
-      const key = k.trim().replace(/^#+/, '').toLowerCase();
-      if (key && !tagCountMap.has(key)) {
-        tagCountMap.set(key, 0);
-      }
-    }
-    const hubRows = Array.from(tagCountMap.entries())
+    const allTagEntries = Array.from(tagCountMap.entries());
+    const belowMinCount = allTagEntries.filter(([, count]) => count < TAG_INDEX_MIN_NOTES).length;
+    const hubRows = allTagEntries
+      .filter(([, count]) => count >= TAG_INDEX_MIN_NOTES)
       .map(([tag, count]) => ({
         tag,
         count,
@@ -1658,7 +1655,7 @@ export function AdminDashboard({
       .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
 
     const activeHubTag =
-      selectedHubTag && tagCountMap.has(selectedHubTag)
+      selectedHubTag && hubRows.some((r) => r.tag === selectedHubTag)
         ? selectedHubTag
         : hubRows[0]?.tag || '';
     const activeHubCount = activeHubTag ? tagCountMap.get(activeHubTag) || 0 : 0;
@@ -1792,15 +1789,18 @@ export function AdminDashboard({
         {hubRows.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {en
-              ? 'No published tags yet. Publish notes with tags first, or add a topic key below.'
-              : 'Belum ada tag pada catatan terbit. Publikasikan catatan bertag terlebih dahulu atau tambahkan tag di bawah.'}
+              ? `No tags have reached the minimum of ${TAG_INDEX_MIN_NOTES} published articles yet${
+                  belowMinCount > 0 ? ` (${belowMinCount} tags below minimum are hidden)` : ''
+                }. Eligible tags will appear here automatically once they have at least ${TAG_INDEX_MIN_NOTES} published articles.`
+              : `Belum ada tag yang memenuhi syarat minimal ${TAG_INDEX_MIN_NOTES} artikel terbit${
+                  belowMinCount > 0 ? ` (${belowMinCount} tag di bawah batas minimal disembunyikan)` : ''
+                }. Tag akan otomatis muncul di sini setelah memiliki minimal ${TAG_INDEX_MIN_NOTES} artikel terbit.`}
           </p>
         ) : (
           <div className="space-y-2">
             <div className="flex flex-wrap gap-2">
               {hubRows.map((row) => {
                 const isSelected = row.tag === activeHubTag;
-                const isIndexable = row.count >= TAG_INDEX_MIN_NOTES;
                 const isJustCopied =
                   copiedHubPromptInfo?.tag === row.tag && row.tag === activeHubTag;
                 return (
@@ -1808,11 +1808,9 @@ export function AdminDashboard({
                     key={row.tag}
                     type="button"
                     title={
-                      row.count > 0
-                        ? en
-                          ? `Select #${row.tag} & copy AI prompt (${row.count} articles × 3 random sentences)`
-                          : `Pilih #${row.tag} & salin prompt AI (${row.count} artikel × 3 kalimat acak) ke clipboard`
-                        : undefined
+                      en
+                        ? `Select #${row.tag} & copy AI prompt (${row.count} articles × 3 random sentences)`
+                        : `Pilih #${row.tag} & salin prompt AI (${row.count} artikel × 3 kalimat acak) ke clipboard`
                     }
                     onClick={() => void buildAndCopyTopicPrompt(row.tag)}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
@@ -1823,14 +1821,8 @@ export function AdminDashboard({
                   >
                     <span>#{row.tag}</span>
                     <span className="tabular-nums text-[11px] opacity-75">({row.count})</span>
-                    <span
-                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
-                        isIndexable
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-                      }`}
-                    >
-                      {isIndexable ? 'index' : 'noindex'}
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      index
                     </span>
                     {isJustCopied ? (
                       <Copy className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
@@ -1843,6 +1835,14 @@ export function AdminDashboard({
                 );
               })}
             </div>
+
+            {belowMinCount > 0 && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {en
+                  ? `${belowMinCount} tags with fewer than ${TAG_INDEX_MIN_NOTES} published articles are hidden until they meet the minimum.`
+                  : `${belowMinCount} tag dengan kurang dari ${TAG_INDEX_MIN_NOTES} artikel belum ditampilkan hingga memenuhi syarat minimal.`}
+              </p>
+            )}
 
             {copiedHubPromptInfo && copiedHubPromptInfo.tag === activeHubTag && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-300/80 dark:border-emerald-700/60 bg-emerald-50/90 dark:bg-emerald-950/35 px-3 py-2 text-xs text-emerald-900 dark:text-emerald-200">
@@ -1865,31 +1865,42 @@ export function AdminDashboard({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            value={customHubTagInput}
-            onChange={(e) => setCustomHubTagInput(e.target.value)}
-            placeholder={
-              en
-                ? 'Or type tag name (e.g. parenting-digital)...'
-                : 'Atau ketik nama tag (misal: parenting-digital)...'
-            }
-            className="flex-1 min-w-[200px] px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              const clean = customHubTagInput.trim().replace(/^#+/, '').toLowerCase();
-              if (!clean) return;
-              void buildAndCopyTopicPrompt(clean);
-              setCustomHubTagInput('');
-            }}
-            className="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800"
-          >
-            {en ? 'Edit Topic Intro' : 'Atur Pengantar Topik'}
-          </button>
-        </div>
+        {hubRows.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={customHubTagInput}
+              onChange={(e) => setCustomHubTagInput(e.target.value)}
+              placeholder={
+                en
+                  ? 'Jump to eligible tag (e.g. parenting-digital)...'
+                  : 'Cari/pilih tag memenuhi syarat (misal: parenting-digital)...'
+              }
+              className="flex-1 min-w-[200px] px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const clean = customHubTagInput.trim().replace(/^#+/, '').toLowerCase();
+                if (!clean) return;
+                const count = tagCountMap.get(clean) || 0;
+                if (count < TAG_INDEX_MIN_NOTES) {
+                  setStatusMessage(
+                    en
+                      ? `Tag #${clean} currently has ${count} published article(s) — needs at least ${TAG_INDEX_MIN_NOTES} articles first.`
+                      : `Tag #${clean} baru memiliki ${count} artikel terbit — butuh minimal ${TAG_INDEX_MIN_NOTES} artikel terlebih dahulu.`
+                  );
+                  return;
+                }
+                void buildAndCopyTopicPrompt(clean);
+                setCustomHubTagInput('');
+              }}
+              className="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              {en ? 'Edit Topic Intro' : 'Atur Pengantar Topik'}
+            </button>
+          </div>
+        )}
 
         {activeHubTag && (
           <div className="space-y-3 rounded-lg border border-amber-200/80 dark:border-amber-800/50 bg-white/85 dark:bg-slate-900/60 p-4">
