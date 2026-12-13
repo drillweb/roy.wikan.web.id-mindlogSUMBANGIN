@@ -5,8 +5,10 @@ import {
   CheckSquare,
   Copy,
   Download,
+  Feather,
   FileText,
   RotateCcw,
+  ShieldCheck,
   Sparkles,
   Upload,
 } from 'lucide-react';
@@ -29,6 +31,11 @@ interface PromptBuilderDraft {
   ruleSeoEeat: boolean;
   ruleNoH1: boolean;
   ruleSingleMdFile: boolean;
+  humanTouchEnabled: boolean;
+  humanTypoEnabled: boolean;
+  humanTypoMaxPerArticle: number;
+  humanSentenceRhythm: boolean;
+  humanReflectiveTone: boolean;
 }
 
 interface PromptBuilderPanelProps {
@@ -52,9 +59,20 @@ const DEFAULT_DRAFT: PromptBuilderDraft = {
   ruleSeoEeat: true,
   ruleNoH1: true,
   ruleSingleMdFile: true,
+  humanTouchEnabled: false,
+  humanTypoEnabled: true,
+  humanTypoMaxPerArticle: 2,
+  humanSentenceRhythm: true,
+  humanReflectiveTone: true,
 };
 
 const QUICK_LANGUAGES = ['Bahasa Indonesia', 'English', 'Basa Jawa', 'Bahasa Melayu'];
+
+function clampTypoMax(value: unknown): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return 2;
+  return Math.max(1, Math.min(5, Math.round(num)));
+}
 
 function loadSavedDraft(): PromptBuilderDraft {
   if (typeof window === 'undefined') return DEFAULT_DRAFT;
@@ -81,6 +99,15 @@ function loadSavedDraft(): PromptBuilderDraft {
       ruleNoH1: typeof parsed.ruleNoH1 === 'boolean' ? parsed.ruleNoH1 : true,
       ruleSingleMdFile:
         typeof parsed.ruleSingleMdFile === 'boolean' ? parsed.ruleSingleMdFile : true,
+      humanTouchEnabled:
+        typeof parsed.humanTouchEnabled === 'boolean' ? parsed.humanTouchEnabled : false,
+      humanTypoEnabled:
+        typeof parsed.humanTypoEnabled === 'boolean' ? parsed.humanTypoEnabled : true,
+      humanTypoMaxPerArticle: clampTypoMax(parsed.humanTypoMaxPerArticle),
+      humanSentenceRhythm:
+        typeof parsed.humanSentenceRhythm === 'boolean' ? parsed.humanSentenceRhythm : true,
+      humanReflectiveTone:
+        typeof parsed.humanReflectiveTone === 'boolean' ? parsed.humanReflectiveTone : true,
     };
   } catch {
     return DEFAULT_DRAFT;
@@ -208,6 +235,38 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
       lines.push('Tidak perlu bikin tag H1 di dalam isi artikel.');
     }
 
+    if (draft.humanTouchEnabled) {
+      const humanRules: string[] = [];
+      const typoLimit = clampTypoMax(draft.humanTypoMaxPerArticle);
+
+      if (draft.humanSentenceRhythm) {
+        humanRules.push(
+          '- Ritme kalimat & variasi panjang paragraf: hindari pola kalimat yang seragam atau transisi robotik berulang (seperti "Di era modern ini...", "Kesimpulannya..." secara kaku); gunakan variasi kalimat pendek-menengah yang mengalir alami.'
+        );
+      }
+
+      if (draft.humanReflectiveTone) {
+        humanRules.push(
+          '- Nada penuturan reflektif / pengalaman nyata: gunakan sudut pandang yang membumi dan jujur (mengakui nuansa, trade-off, atau catatan lapangan) tanpa berlebihan.'
+        );
+      }
+
+      if (draft.humanTypoEnabled) {
+        humanRules.push(
+          `- Luput 1 huruf (typo kecil manusiawi): selipkan maksimal ${typoLimit} kali per artikel secara wajar hanya pada kata umum di paragraf narasi.`
+        );
+        humanRules.push(
+          '- Batas aman kualitas & SEO/E-E-A-T: JANGAN mengubah heading (H2/H3), istilah teknis/kode, angka/data, URL/tautan, nama merek, atau kata kunci utama saat menyelipkan luput 1 huruf; pastikan teks tetap terbaca wajar dan tidak terlihat rusak/asal-asalan.'
+        );
+      }
+
+      if (humanRules.length > 0) {
+        lines.push('');
+        lines.push('Tambahan Gaya Penulisan Humanis (Natural Imperfection):');
+        lines.push(...humanRules);
+      }
+    }
+
     if (draft.ruleSingleMdFile) {
       lines.push(
         'Hasil kesemuanya taruh dalam 1 file .md , yang siap didownload dan nanti saya export ke code pengimpor artikle.'
@@ -221,6 +280,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
     draft.ruleSeoEeat,
     draft.ruleNoH1,
     draft.ruleSingleMdFile,
+    draft.humanTouchEnabled,
+    draft.humanTypoEnabled,
+    draft.humanTypoMaxPerArticle,
+    draft.humanSentenceRhythm,
+    draft.humanReflectiveTone,
   ]);
 
   const handleCopyPrompt = async (stage: 1 | 2) => {
@@ -260,6 +324,11 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
       ruleSeoEeat: true,
       ruleNoH1: true,
       ruleSingleMdFile: true,
+      humanTouchEnabled: false,
+      humanTypoEnabled: true,
+      humanTypoMaxPerArticle: 2,
+      humanSentenceRhythm: true,
+      humanReflectiveTone: true,
     }));
     setCopyToast(null);
   };
@@ -784,6 +853,195 @@ export const PromptBuilderPanel: React.FC<PromptBuilderPanelProps> = ({
                     </span>
                   </label>
                 </div>
+              </div>
+
+              {/* Sentuhan Humanis (Opsional) */}
+              <div
+                className={`rounded-xl border p-4 space-y-3 transition-colors ${
+                  draft.humanTouchEnabled
+                    ? 'border-amber-300 dark:border-amber-700/80 bg-amber-50/60 dark:bg-amber-950/20'
+                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2 text-xs font-display font-bold text-slate-900 dark:text-white">
+                      <Feather className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                      <span>
+                        {en
+                          ? 'Human Touch (Optional)'
+                          : 'Sentuhan Humanis (Opsional)'}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-semibold rounded ${
+                          draft.humanTouchEnabled
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                        }`}
+                      >
+                        {draft.humanTouchEnabled
+                          ? en
+                            ? 'Active in Prompt'
+                            : 'Aktif di Prompt'
+                          : en
+                          ? 'Off'
+                          : 'Nonaktif'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {en
+                        ? 'Natural pacing, reflective perspective, and controlled human imperfection while keeping SEO & E-E-A-T intact.'
+                        : 'Tambahkan ritme alami dan ketidaksempurnaan manusiawi terkontrol tanpa merusak SEO, fakta, atau struktur artikel.'}
+                    </p>
+                  </div>
+
+                  {/* Main Toggle */}
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={draft.humanTouchEnabled}
+                    onClick={() => updateField('humanTouchEnabled', !draft.humanTouchEnabled)}
+                    className="inline-flex items-center gap-2 shrink-0 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+                  >
+                    <span
+                      className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                        draft.humanTouchEnabled
+                          ? 'bg-amber-600 dark:bg-amber-500'
+                          : 'bg-slate-300 dark:bg-slate-700'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                          draft.humanTouchEnabled ? 'translate-x-4.5' : 'translate-x-1'
+                        }`}
+                      />
+                    </span>
+                    <span>
+                      {en ? 'Enable Human Writing Style' : 'Aktifkan Gaya Penulisan Humanis'}
+                    </span>
+                  </button>
+                </div>
+
+                {draft.humanTouchEnabled && (
+                  <div className="pt-2 border-t border-amber-200/80 dark:border-amber-800/50 space-y-3">
+                    <div className="space-y-2.5">
+                      {/* 1. Luput 1 huruf */}
+                      <div className="rounded-lg border border-amber-200/70 dark:border-amber-800/50 bg-white/85 dark:bg-slate-900/70 p-3 space-y-2">
+                        <label className="flex items-start gap-2.5 text-xs text-slate-800 dark:text-slate-200 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={draft.humanTypoEnabled}
+                            onChange={(e) => updateField('humanTypoEnabled', e.target.checked)}
+                            className="mt-0.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                          />
+                          <div className="space-y-0.5">
+                            <span className="font-semibold block">
+                              Luput 1 huruf (typo kecil manusiawi)
+                            </span>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                              Khusus pada kata umum di paragraf narasi (non-istilah teknis, non-merek) agar tidak mengganggu SEO maupun fakta.
+                            </span>
+                          </div>
+                        </label>
+
+                        {draft.humanTypoEnabled && (
+                          <div className="pl-6 flex flex-wrap items-center gap-2">
+                            <label
+                              htmlFor="pb-human-typo-max"
+                              className="text-[11px] font-medium text-slate-600 dark:text-slate-300"
+                            >
+                              Batas maksimal per artikel:
+                            </label>
+                            <div className="inline-flex items-center gap-1">
+                              <input
+                                id="pb-human-typo-max"
+                                type="number"
+                                min={1}
+                                max={5}
+                                value={draft.humanTypoMaxPerArticle}
+                                onChange={(e) =>
+                                  updateField(
+                                    'humanTypoMaxPerArticle',
+                                    clampTypoMax(e.target.value)
+                                  )
+                                }
+                                className="w-16 px-2 py-1 text-xs font-mono text-center rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                              />
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                kali / artikel
+                              </span>
+                            </div>
+                            <div className="inline-flex items-center gap-1">
+                              {[1, 2, 3].map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => updateField('humanTypoMaxPerArticle', preset)}
+                                  className={`px-2 py-0.5 text-[11px] font-mono rounded border transition-colors ${
+                                    draft.humanTypoMaxPerArticle === preset
+                                      ? 'border-amber-500 bg-amber-600 text-white'
+                                      : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                  }`}
+                                >
+                                  {preset}x
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 2. Ritme kalimat & variasi panjang paragraf */}
+                      <label className="flex items-start gap-2.5 text-xs text-slate-800 dark:text-slate-200 cursor-pointer select-none px-1">
+                        <input
+                          type="checkbox"
+                          checked={draft.humanSentenceRhythm}
+                          onChange={(e) => updateField('humanSentenceRhythm', e.target.checked)}
+                          className="mt-0.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                        />
+                        <div className="space-y-0.5">
+                          <span className="font-semibold block">
+                            Ritme kalimat &amp; variasi panjang paragraf
+                          </span>
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                            Hindari pola seragam atau transisi robotik berulang (&ldquo;Di era modern ini...&rdquo;, &ldquo;Kesimpulannya...&rdquo;); padukan kalimat pendek-menengah yang mengalir alami.
+                          </span>
+                        </div>
+                      </label>
+
+                      {/* 3. Nada penuturan reflektif / pengalaman nyata */}
+                      <label className="flex items-start gap-2.5 text-xs text-slate-800 dark:text-slate-200 cursor-pointer select-none px-1">
+                        <input
+                          type="checkbox"
+                          checked={draft.humanReflectiveTone}
+                          onChange={(e) => updateField('humanReflectiveTone', e.target.checked)}
+                          className="mt-0.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                        />
+                        <div className="space-y-0.5">
+                          <span className="font-semibold block">
+                            Nada penuturan reflektif / pengalaman nyata
+                          </span>
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                            Sudut pandang yang membumi dan jujur (mengakui nuansa, trade-off, atau catatan lapangan) tanpa berlebihan.
+                          </span>
+                        </div>
+                      </label>
+                    </div>
+
+                    {/* Aturan Pengaman Kualitas */}
+                    <div className="rounded-lg border border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/25 p-3 flex items-start gap-2 text-[11px] text-emerald-900 dark:text-emerald-200 leading-relaxed">
+                      <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <div>
+                        <strong className="font-semibold block">
+                          Pengaman Kualitas SEO &amp; E-E-A-T Aktif:
+                        </strong>
+                        <span>
+                          Heading (H2/H3), istilah teknis/kode, angka/data, URL/tautan, nama merek, dan kata kunci utama dikecualikan dari luput huruf agar artikel tetap kredibel dan aman di mesin pencari.
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
