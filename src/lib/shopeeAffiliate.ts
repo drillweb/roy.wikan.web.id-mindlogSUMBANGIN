@@ -1203,7 +1203,7 @@ export interface ScoredShopeeCandidate {
 
 export interface ShopeeSelectionDiagnostics {
   selected: ShopeeProductItem | null;
-  mode: 'matched-pool' | 'fallback-global' | 'none';
+  mode: 'matched-pool' | 'fallback-global' | 'fallback-all' | 'none';
   matchedPool: ScoredShopeeCandidate[];
   evaluatedItems: ScoredShopeeCandidate[];
   fallbackCount: number;
@@ -1610,10 +1610,8 @@ export function selectShopeeProductWithDiagnostics(
   }
 ): ShopeeSelectionDiagnostics {
   const placement = options?.placement || 'bottom';
-  const { matchedPool, evaluatedItems, fallbackItems } = evaluateShopeeCandidatesForNote(
-    rotator,
-    note
-  );
+  const { usableItems, matchedPool, evaluatedItems, fallbackItems } =
+    evaluateShopeeCandidatesForNote(rotator, note);
 
   if (matchedPool.length > 0) {
     const topScore = matchedPool[0].score;
@@ -1654,31 +1652,54 @@ export function selectShopeeProductWithDiagnostics(
     fbPool = fbPool.filter((it) => it.id !== options.excludeItemId);
   }
 
-  if (fbPool.length === 0) {
+  if (fbPool.length > 0) {
+    const pickedFallback = pickFromOrderedCandidates(
+      fbPool,
+      note.slug,
+      placement,
+      rotator.rotationOrder,
+      options?.advancePointer !== false
+    );
+
     return {
-      selected: null,
-      mode: 'none',
+      selected: pickedFallback,
+      mode: pickedFallback ? 'fallback-global' : 'none',
       matchedPool: [],
       evaluatedItems,
-      fallbackCount: 0,
+      fallbackCount: fallbackItems.length,
       topScore: evaluatedItems[0]?.score || 0,
     };
   }
 
-  const pickedFallback = pickFromOrderedCandidates(
-    fbPool,
-    note.slug,
-    placement,
-    rotator.rotationOrder,
-    options?.advancePointer !== false
-  );
+  // Opsi tambahan: izinkan semua artikel lolos threshold (>= minPublicWords) memasang widget dari seluruh produk aktif
+  if (rotator.fallbackToAllWhenNoTagMatch && usableItems.length > 0) {
+    let allPool = usableItems;
+    if (options?.excludeItemId && allPool.length > 1) {
+      allPool = allPool.filter((it) => it.id !== options.excludeItemId);
+    }
+    const pickedAny = pickFromOrderedCandidates(
+      allPool,
+      note.slug,
+      placement,
+      rotator.rotationOrder,
+      options?.advancePointer !== false
+    );
+    return {
+      selected: pickedAny,
+      mode: pickedAny ? 'fallback-all' : 'none',
+      matchedPool: [],
+      evaluatedItems,
+      fallbackCount: allPool.length,
+      topScore: evaluatedItems[0]?.score || 0,
+    };
+  }
 
   return {
-    selected: pickedFallback,
-    mode: pickedFallback ? 'fallback-global' : 'none',
+    selected: null,
+    mode: 'none',
     matchedPool: [],
     evaluatedItems,
-    fallbackCount: fallbackItems.length,
+    fallbackCount: 0,
     topScore: evaluatedItems[0]?.score || 0,
   };
 }

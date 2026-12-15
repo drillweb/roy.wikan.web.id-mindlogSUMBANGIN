@@ -740,6 +740,21 @@ export function ShopeeRotatorPanel({
           </div>
 
           <div className="md:col-span-4 space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+            <label className="inline-flex items-start gap-2 cursor-pointer font-semibold text-orange-900 dark:text-orange-200">
+              <input
+                type="checkbox"
+                checked={rotator.fallbackToAllWhenNoTagMatch}
+                onChange={(e) =>
+                  updateRotator({ fallbackToAllWhenNoTagMatch: e.target.checked }, true)
+                }
+                className="mt-0.5 rounded border-slate-300 dark:border-slate-700"
+              />
+              <span>
+                {en
+                  ? `Allow widget on all articles >= ${rotator.minPublicWords} words (rotate all active products if score < 65)`
+                  : `Semua artikel >= ${rotator.minPublicWords} kata boleh pasang widget (rotasi semua produk aktif jika skor < 65)`}
+              </span>
+            </label>
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
@@ -909,6 +924,16 @@ export function ShopeeRotatorPanel({
                         {simEvaluation.diag.selected?.title} (
                         {simEvaluation.diag.fallbackCount} {en ? 'fallback items' : 'item cadangan'})
                       </>
+                    ) : simEvaluation.diag.mode === 'fallback-all' ? (
+                      <>
+                        <strong>
+                          {en
+                            ? `Active Pool Fallback (≥ ${rotator.minPublicWords}w)`
+                            : `Pasang Semua Artikel ≥ ${rotator.minPublicWords} Kata`}
+                        </strong>
+                        : {simEvaluation.diag.selected?.title} ({simEvaluation.diag.fallbackCount}{' '}
+                        {en ? 'active items' : 'produk aktif'})
+                      </>
                     ) : (
                       <span className="text-slate-500">
                         {en
@@ -1015,7 +1040,8 @@ export function ShopeeRotatorPanel({
                     {articleAuditRows.map((row) => {
                       const top = row.topCandidate;
                       const matchedViaPool = row.diag?.mode === 'matched-pool';
-                      const matchedViaFallback = row.diag?.mode === 'fallback-global';
+                      const matchedViaFallback =
+                        row.diag?.mode === 'fallback-global' || row.diag?.mode === 'fallback-all';
                       const isSelectedRow = simNote?.slug === row.note.slug;
                       return (
                         <button
@@ -1068,7 +1094,11 @@ export function ShopeeRotatorPanel({
                                 }`}
                               >
                                 {top.score}/100
-                                {matchedViaFallback ? ' (Fallback)' : ''}
+                                {row.diag?.mode === 'fallback-global'
+                                  ? ' (Fallback)'
+                                  : row.diag?.mode === 'fallback-all'
+                                  ? ' (Semua Produk)'
+                                  : ''}
                               </span>
                             )}
                           </div>
